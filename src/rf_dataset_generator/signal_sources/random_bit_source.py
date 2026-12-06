@@ -1,11 +1,10 @@
 
 import numpy as np
 
+from .base_source import BaseSignalSource
 
-class RandomBitSource:
-    """
-    Generate reproducible random binary sequences.
-    """
+
+class RandomBitSource(BaseSignalSource):
 
     def __init__(self, seed: int = 42):
         self.seed = seed
@@ -19,11 +18,9 @@ class RandomBitSource:
         if isinstance(num_bits, (bool, np.bool_)) or num_bits <= 0:
             raise ValueError("num_bits must be greater than zero.")
 
-        bits = self.rng.integers(
+        return self.rng.integers(
             low=0,
             high=2,
             size=num_bits,
             dtype=np.uint8
         )
-
-        return bits
