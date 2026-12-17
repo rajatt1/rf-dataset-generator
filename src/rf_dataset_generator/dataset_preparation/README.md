@@ -1,12 +1,11 @@
-
 # M6 — RF Dataset Preparation
 
 ## 1. Overview
 
 M6 prepares received complex I/Q signals for machine learning experiments.
 
-It converts continuous I/Q signals into labeled, normalized, validated
-datasets divided into training, validation, and testing subsets.
+It converts continuous I/Q signals into fixed-length, labeled, normalized
+and validated datasets divided into training, validation and testing subsets.
 
 ## 2. Processing Pipeline
 
@@ -65,7 +64,7 @@ Where:
 File: label_generator.py
 
 Purpose:
-Generate metadata and class labels for each signal window.
+Generate ground-truth modulation labels and metadata for each signal window.
 
 Default modulation mapping:
 
@@ -82,7 +81,15 @@ Each window receives:
 - window_id
 - modulation
 - modulation_id
-- Additional metadata
+- Additional metadata supplied with the input signal
+
+Metadata can include:
+- source_group_id
+- snr_db
+- channel information
+- Other experiment-specific information
+
+The metadata is copied into each corresponding window label.
 
 ### M6.3 — Signal Normalization
 
@@ -105,26 +112,45 @@ Supported methods:
 Important:
 Original average power is preserved in window metadata before normalization.
 
+Independent per-window normalization can remove absolute amplitude
+information. The original power metadata is retained for later analysis.
+
 ### M6.4 — Dataset Splitting
 
 File: dataset_splitter.py
 
 Purpose:
-Divide windows into training, validation, and test subsets.
+Divide windows into training, validation and test subsets while preventing
+related signals or recordings from appearing in different splits.
 
 Default ratios:
 - Training: 70%
 - Validation: 15%
 - Testing: 15%
 
-The splitter uses signal-level grouping to prevent windows
-from the same original signal appearing in different splits.
+Grouping strategy:
 
-Class stratification is also considered.
+1. If source_group_id is available, all windows associated with that
+   source group are assigned to the same split.
 
-Note:
-Actual ratios can differ from requested ratios because
-signals are assigned as indivisible groups.
+2. If source_group_id is unavailable, signal_id is used as the grouping key.
+
+3. All windows from one signal remain together.
+
+Class stratification is performed using independent groups per modulation.
+
+The group allocation uses a largest-remainder strategy.
+
+Important constraints:
+- Each modulation requires at least three independent groups.
+- The current splitter expects each source group to contain only one
+  modulation class.
+- A signal_id cannot be associated with multiple source groups.
+- Actual window ratios can differ from requested ratios because groups
+  are indivisible.
+
+This strategy is intended to reduce data leakage between training,
+validation and testing.
 
 ### M6.5 — Dataset Validation
 
@@ -141,7 +167,8 @@ Validation includes:
 - Label consistency
 - Expected modulation classes
 - Class distribution
-- Signal leakage
+- Signal-level leakage
+- Source-group-level leakage
 - Window index consistency
 - Sample count consistency
 
@@ -149,6 +176,9 @@ Validation status:
 - PASS
 - WARNING
 - ERROR
+
+A source-group leakage error occurs when windows associated with the
+same source group appear in multiple splits.
 
 ### M6.6 — Dataset Preparation Engine
 
@@ -161,9 +191,9 @@ Main methods:
 
 | Method | Responsibility |
 |---|---|
-| add_signal() | Register an input I/Q signal |
-| process_signals() | Segment, label, and normalize |
-| prepare_dataset() | Split and validate |
+| add_signal() | Validate and register an input I/Q signal |
+| process_signals() | Segment, label and normalize signals |
+| prepare_dataset() | Split and validate the dataset |
 | get_dataset() | Retrieve prepared dataset |
 | get_summary() | Return dataset statistics |
 | get_config() | Return configuration |
@@ -179,7 +209,9 @@ Each signal is registered using a dictionary:
         "signal_id": "SIG_001",
         "experiment_id": "EXP_001",
         "metadata": {
-            "source": "synthetic"
+            "source_group_id": "REC_001",
+            "snr_db": 10,
+            "channel": "AWGN"
         }
     }
 
@@ -191,6 +223,13 @@ Required:
 Optional:
 - experiment_id
 - metadata
+
+The source_group_id is supplied inside metadata, not as a top-level field.
+
+When multiple signals originate from the same source recording,
+they should share the same source_group_id.
+
+If source_group_id is omitted, the splitter falls back to signal_id.
 
 ## 5. Output Dataset Structure
 
@@ -217,13 +256,25 @@ The prepared dataset contains:
         "metadata": ...
     }
 
-Each window has shape:
+Current window representation:
 
+Each window:
     (window_length,)
 
-The complete window array has shape:
-
+Complete window array:
     (number_of_windows, window_length)
+
+The windows currently contain complex-valued I/Q samples.
+
+The conversion to a real-valued two-channel representation:
+
+    (number_of_windows, 2, window_length)
+
+where channel 0 represents I and channel 1 represents Q, remains a
+planned interface improvement.
+
+SNR values may be preserved as metadata when supplied, but a separate
+validated SNR target array is not yet part of the current M6 interface.
 
 ## 6. Basic Usage
 
@@ -240,7 +291,11 @@ The complete window array has shape:
     engine.add_signal({
         "signal": iq_signal,
         "modulation": "BPSK",
-        "signal_id": "SIG_001"
+        "signal_id": "SIG_001",
+        "metadata": {
+            "source_group_id": "REC_001",
+            "snr_db": 10
+        }
     })
 
     engine.process_signals()
@@ -254,8 +309,12 @@ The complete window array has shape:
 Implemented:
 - Fixed-length overlapping segmentation
 - Modulation label generation
-- RMS, peak, and no normalization
-- Signal-group-aware dataset splitting
+- Metadata propagation to window labels
+- RMS, peak and no normalization
+- Preservation of original average power
+- Source-group-aware dataset splitting
+- Signal-level fallback grouping
+- Signal and source-group leakage validation
 - Dataset integrity validation
 - Integrated dataset preparation engine
 
@@ -265,12 +324,15 @@ Not yet included:
 - Time-varying channel-aware dataset preparation
 - Advanced class balancing
 - Multi-label classification
+- Mixed-modulation source-group splitting
+- Dedicated SNR target generation and validation
+- Real-valued two-channel I/Q conversion as the formal output interface
 - Automatic dataset versioning
 - Export and storage management (planned for M7)
 
 ## 8. Verification
 
-M6 integration test:
+### Original M6 integration test
 
 - Registered signals: 20
 - Modulations: 4
@@ -296,7 +358,57 @@ Dataset validation:
 
 Result: PASS
 
+### Source-group leakage verification
+
+Synthetic test:
+- Source groups: 24
+- Signals: 48
+- Windows: 384
+
+Observed split:
+
+| Split | Source groups | Signals | Windows |
+|---|---:|---:|---:|
+| Train | 16 | 32 | 256 |
+| Validation | 4 | 8 | 64 |
+| Test | 4 | 8 | 64 |
+
+Source-group overlap between splits: 0
+
+Result: PASS
+
+### Legacy compatibility verification
+
+Tested records without source_group_id.
+
+- Windows: 48
+- Unique signals: 24
+- Train: 32 windows
+- Validation: 8 windows
+- Test: 8 windows
+
+All windows assigned exactly once.
+No signal leakage detected.
+
+Result: PASS
+
+### Permanent automated splitter tests
+
+Test file:
+tests/test_dataset_splitter.py
+
+Test coverage:
+1. Source groups never cross splits.
+2. Legacy records fall back to signal grouping.
+3. Splitting is reproducible.
+4. A signal cannot belong to multiple source groups.
+5. A source group cannot contain multiple modulation classes.
+6. Each modulation requires at least three independent groups.
+
+Result:
+6 tests passed.
+
 Note:
-These results demonstrate software integration and data-integrity
-testing using synthetic complex-valued signals. They do not establish
-RF realism or modulation-classification performance.
+These results demonstrate software integration and data-integrity testing
+using synthetic complex-valued signals. They do not establish RF realism
+or modulation-classification performance.

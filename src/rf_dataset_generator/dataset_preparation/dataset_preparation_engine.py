@@ -9,6 +9,7 @@ from rf_dataset_generator.dataset_preparation.label_generator import LabelGenera
 from rf_dataset_generator.dataset_preparation.normalization import SignalNormalizer
 from rf_dataset_generator.dataset_preparation.dataset_splitter import DatasetSplitter
 from rf_dataset_generator.dataset_preparation.dataset_validator import DatasetValidator
+from rf_dataset_generator.dataset_preparation.iq_converter import ComplexToRealIQConverter
 
 
 class DatasetPreparationEngine:
@@ -63,6 +64,9 @@ class DatasetPreparationEngine:
         self.normalizer = SignalNormalizer(
             method=normalization_method
         )
+
+        # Initialize complex-to-real I/Q converter.
+        self.iq_converter = ComplexToRealIQConverter()
 
         # 4. Initialize dataset splitter.
         self.splitter = DatasetSplitter(
@@ -308,7 +312,27 @@ class DatasetPreparationEngine:
             self.processed_labels,
         )
 
-        # 2. Validate the splits.
+        # 2. Generate ML-ready I/Q arrays and modulation targets.
+        class_mapping = self.label_generator.get_class_mapping()
+
+        for split_name in ("train", "validation", "test"):
+            split = splits[split_name]
+
+            # Preserve complex windows; create a separate real I/Q array.
+            split["X_iq"] = self.iq_converter.convert(
+                split["windows"]
+            )
+
+            # Generate integer targets using the existing class mapping.
+            split["y_modulation"] = np.asarray(
+                [
+                    class_mapping[label["modulation"]]
+                    for label in split["labels"]
+                ],
+                dtype=np.int64,
+            )
+
+        # 3. Validate the splits.
         validation_report = self.validator.validate(splits)
         self.validation_report = validation_report
 
@@ -388,6 +412,10 @@ class DatasetPreparationEngine:
                 summary["splits"][split_name] = {
                     "windows": len(split["windows"]),
                     "class_distribution": class_distribution,
+                    "iq_shape": split["X_iq"].shape,
+                    "modulation_target_shape": (
+                        split["y_modulation"].shape
+                    ),
                 }
 
             summary["validation_status"] = (

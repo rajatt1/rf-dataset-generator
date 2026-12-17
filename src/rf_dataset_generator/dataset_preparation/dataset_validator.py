@@ -254,6 +254,15 @@ class DatasetValidator:
                     split_valid = False
                     break
 
+                source_group_id = label.get("source_group_id")
+
+                if source_group_id is not None and (
+                    not isinstance(source_group_id, str)
+                    or not source_group_id.strip()
+                ):
+                    split_valid = False
+                    break
+
                 modulation = label["modulation"]
                 observed_classes.add(modulation)
 
@@ -372,39 +381,86 @@ class DatasetValidator:
             )
 
     def _validate_leakage(self, splits, report):
+        """Check both signal-level and source-group-level leakage."""
+
         signal_groups = {}
+        source_groups = {}
 
         for name in ("train", "validation", "test"):
+            labels = splits[name]["labels"]
+
             signal_groups[name] = {
                 label["signal_id"]
-                for label in splits[name]["labels"]
+                for label in labels
                 if isinstance(label, dict)
                 and isinstance(label.get("signal_id"), str)
             }
 
-        names = list(signal_groups)
-        leakage_found = False
-        overlaps = {}
+            source_groups[name] = {
+                (
+                    "source_group",
+                    label["source_group_id"]
+                )
+                if (
+                    isinstance(label.get("source_group_id"), str)
+                    and label["source_group_id"].strip()
+                )
+                else (
+                    "signal",
+                    label["signal_id"]
+                )
+                for label in labels
+                if isinstance(label, dict)
+                and isinstance(label.get("signal_id"), str)
+            }
+
+        names = list(source_groups)
+        signal_overlaps = {}
+        source_overlaps = {}
 
         for i in range(len(names)):
             for j in range(i + 1, len(names)):
-                overlap = (
-                    signal_groups[names[i]]
-                    & signal_groups[names[j]]
+                first, second = names[i], names[j]
+
+                signal_overlap = (
+                    signal_groups[first] & signal_groups[second]
                 )
 
-                if overlap:
-                    leakage_found = True
-                    overlaps[f"{names[i]}_{names[j]}"] = sorted(overlap)
+                source_overlap = (
+                    source_groups[first] & source_groups[second]
+                )
+
+                if signal_overlap:
+                    signal_overlaps[
+                        f"{first}_{second}"
+                    ] = sorted(signal_overlap)
+
+                if source_overlap:
+                    source_overlaps[
+                        f"{first}_{second}"
+                    ] = sorted(map(str, source_overlap))
+
+        signal_leakage = bool(signal_overlaps)
+        source_leakage = bool(source_overlaps)
 
         self._add_check(
             report,
             "signal_leakage",
-            "ERROR" if leakage_found else "PASS",
+            "ERROR" if signal_leakage else "PASS",
             "Signal leakage detected."
-            if leakage_found
-            else "No original signal appears in multiple splits.",
-            {"overlaps": overlaps},
+            if signal_leakage
+            else "No signal appears in multiple splits.",
+            {"overlaps": signal_overlaps},
+        )
+
+        self._add_check(
+            report,
+            "source_group_leakage",
+            "ERROR" if source_leakage else "PASS",
+            "Source-group leakage detected."
+            if source_leakage
+            else "No source group appears in multiple splits.",
+            {"overlaps": source_overlaps},
         )
 
     def _validate_integrity(self, splits, report):
