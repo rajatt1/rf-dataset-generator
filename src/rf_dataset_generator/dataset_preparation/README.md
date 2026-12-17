@@ -171,6 +171,9 @@ Validation includes:
 - Source-group-level leakage
 - Window index consistency
 - Sample count consistency
+- ML-ready I/Q representation shape, dtype and numerical values
+- I/Q channel consistency with original complex windows
+- Modulation target shape, dtype and label alignment
 
 Validation status:
 - PASS
@@ -238,16 +241,22 @@ The prepared dataset contains:
     {
         "train": {
             "windows": ...,
+            "X_iq": ...,
+            "y_modulation": ...,
             "labels": ...,
             "indices": ...
         },
         "validation": {
             "windows": ...,
+            "X_iq": ...,
+            "y_modulation": ...,
             "labels": ...,
             "indices": ...
         },
         "test": {
             "windows": ...,
+            "X_iq": ...,
+            "y_modulation": ...,
             "labels": ...,
             "indices": ...
         },
@@ -266,15 +275,34 @@ Complete window array:
 
 The windows currently contain complex-valued I/Q samples.
 
-The conversion to a real-valued two-channel representation:
+The engine also produces a real-valued two-channel ML representation:
 
-    (number_of_windows, 2, window_length)
+    X_iq: (number_of_windows, 2, window_length)
 
-where channel 0 represents I and channel 1 represents Q, remains a
-planned interface improvement.
+where:
+- Channel 0 represents the real component (I).
+- Channel 1 represents the imaginary component (Q).
+- Data type: float32.
 
-SNR values may be preserved as metadata when supplied, but a separate
-validated SNR target array is not yet part of the current M6 interface.
+The original complex-valued windows are retained separately.
+
+The modulation target array is:
+
+    y_modulation: (number_of_windows,)
+
+Data type: int64.
+
+Class IDs:
+- BPSK: 0
+- QPSK: 1
+- 8PSK: 2
+- 16QAM: 3
+
+The validator checks I/Q shape, dtype, finite values, channel consistency,
+target shape, target dtype and alignment with modulation labels.
+
+SNR values may be preserved as metadata when supplied. A separate
+validated SNR target array is not yet part of the M6 interface.
 
 ## 6. Basic Usage
 
@@ -317,6 +345,9 @@ Implemented:
 - Signal and source-group leakage validation
 - Dataset integrity validation
 - Integrated dataset preparation engine
+- Complex-to-real I/Q conversion
+- ML-ready X_iq and y_modulation generation
+- ML representation validation
 
 Not yet included:
 - RF signal augmentation
@@ -326,13 +357,15 @@ Not yet included:
 - Multi-label classification
 - Mixed-modulation source-group splitting
 - Dedicated SNR target generation and validation
-- Real-valued two-channel I/Q conversion as the formal output interface
 - Automatic dataset versioning
 - Export and storage management (planned for M7)
 
 ## 8. Verification
 
-### Original M6 integration test
+### Historical M6 integration test
+
+The following results are from an earlier synthetic integration experiment
+and are retained as historical verification records.
 
 - Registered signals: 20
 - Modulations: 4
@@ -391,6 +424,26 @@ All windows assigned exactly once.
 No signal leakage detected.
 
 Result: PASS
+
+### Permanent automated test suite
+
+Latest automated test run:
+
+| Test module | Tests | Result |
+|---|---:|---|
+| Dataset Preparation Engine | 8 | PASS |
+| Dataset Splitter | 6 | PASS |
+| Dataset Validator | 17 | PASS |
+| I/Q Converter | 7 | PASS |
+| **Total** | **38** | **PASS** |
+
+Command:
+
+    PYTHONPATH=src python -m pytest -v tests/
+
+These tests cover engine integration, segmentation and label alignment,
+group-aware splitting, leakage detection, I/Q conversion and ML
+representation validation.
 
 ### Permanent automated splitter tests
 

@@ -463,6 +463,168 @@ class DatasetValidator:
             {"overlaps": source_overlaps},
         )
 
+
+    def _validate_ml_representation(self, splits, report):
+        """Validate ML-ready I/Q arrays and modulation targets."""
+
+        ml_fields = {"X_iq", "y_modulation"}
+
+        # Preserve compatibility with legacy datasets.
+        has_ml_data = any(
+            ml_fields.intersection(splits[name].keys())
+            for name in ("train", "validation", "test")
+        )
+
+        if not has_ml_data:
+            self._add_check(
+                report,
+                "ml_representation",
+                "PASS",
+                "No ML arrays supplied; legacy dataset validation applied."
+            )
+            return
+
+        for name in ("train", "validation", "test"):
+            data = splits[name]
+            windows = data.get("windows")
+            labels = data.get("labels")
+            x_iq = data.get("X_iq")
+            y_modulation = data.get("y_modulation")
+
+            errors = []
+
+            if x_iq is None:
+                errors.append("X_iq is missing.")
+            elif not isinstance(x_iq, np.ndarray):
+                errors.append("X_iq must be a NumPy array.")
+            else:
+                expected_shape = (
+                    len(windows) if isinstance(windows, np.ndarray) else None,
+                    2,
+                    self.expected_window_length,
+                )
+
+                if x_iq.ndim != 3 or x_iq.shape != expected_shape:
+                    errors.append(
+                        f"X_iq must have shape {expected_shape}; "
+                        f"received {x_iq.shape}."
+                    )
+                elif x_iq.dtype != np.float32:
+                    errors.append("X_iq must have dtype float32.")
+                elif not np.all(np.isfinite(x_iq)):
+                    errors.append("X_iq contains NaN or infinite values.")
+                elif (
+                    isinstance(windows, np.ndarray)
+                    and windows.ndim == 2
+                    and np.iscomplexobj(windows)
+                    and windows.shape == (
+                        x_iq.shape[0],
+                        self.expected_window_length,
+                    )
+                ):
+                    if not np.allclose(
+                        x_iq[:, 0, :],
+                        windows.real,
+                        rtol=1e-5,
+                        atol=1e-6,
+                    ):
+                        errors.append(
+                            "X_iq I channel does not match windows.real."
+                        )
+
+                    if not np.allclose(
+                        x_iq[:, 1, :],
+                        windows.imag,
+                        rtol=1e-5,
+                        atol=1e-6,
+                    ):
+                        errors.append(
+                            "X_iq Q channel does not match windows.imag."
+                        )
+
+            if y_modulation is None:
+                errors.append("y_modulation is missing.")
+            elif not isinstance(y_modulation, np.ndarray):
+                errors.append(
+                    "y_modulation must be a NumPy array."
+                )
+            else:
+                expected_count = (
+                    len(windows) if isinstance(windows, np.ndarray) else None
+                )
+
+                if (
+                    y_modulation.ndim != 1
+                    or y_modulation.shape != (expected_count,)
+                ):
+                    errors.append(
+                        f"y_modulation must have shape ({expected_count},); "
+                        f"received {y_modulation.shape}."
+                    )
+                elif y_modulation.dtype != np.int64:
+                    errors.append(
+                        "y_modulation must have dtype int64."
+                    )
+                elif not np.all(np.isfinite(y_modulation)):
+                    errors.append(
+                        "y_modulation contains non-finite values."
+                    )
+
+            # Verify target IDs against the original modulation labels.
+            if (
+                isinstance(y_modulation, np.ndarray)
+                and y_modulation.ndim == 1
+                and y_modulation.dtype == np.int64
+                and isinstance(labels, list)
+                and len(y_modulation) == len(labels)
+            ):
+                expected_targets = []
+                mapping_valid = True
+
+                for label in labels:
+                    if not isinstance(label, dict):
+                        mapping_valid = False
+                        break
+
+                    modulation = label.get("modulation")
+
+                    if self.class_mapping is not None:
+                        target = self.class_mapping.get(modulation)
+                    else:
+                        target = label.get("modulation_id")
+
+                    if (
+                        not isinstance(target, (int, np.integer))
+                        or isinstance(target, (bool, np.bool_))
+                        or target < 0
+                    ):
+                        mapping_valid = False
+                        break
+
+                    expected_targets.append(int(target))
+
+                if not mapping_valid:
+                    errors.append(
+                        "Could not derive valid target IDs from labels."
+                    )
+                elif not np.array_equal(
+                    y_modulation,
+                    np.asarray(expected_targets, dtype=np.int64),
+                ):
+                    errors.append(
+                        "y_modulation does not match modulation labels."
+                    )
+
+            self._add_check(
+                report,
+                f"{name}_ml_representation",
+                "ERROR" if errors else "PASS",
+                "; ".join(errors)
+                if errors
+                else "I/Q arrays and modulation targets are valid and aligned.",
+                {"errors": errors},
+            )
+
     def _validate_integrity(self, splits, report):
         all_indices = []
         index_error = False
@@ -534,6 +696,7 @@ class DatasetValidator:
 
         self._validate_window_data(splits, report)
         self._validate_labels(splits, report)
+        self._validate_ml_representation(splits, report)
         self._validate_class_distribution(splits, report)
         self._validate_leakage(splits, report)
         self._validate_integrity(splits, report)
