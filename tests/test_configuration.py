@@ -264,3 +264,78 @@ def test_integrated_dictionary_loading_and_validation(valid_config_dict):
 
     assert isinstance(config, M1ExperimentConfig)
     assert config.modulation.scheme == "QPSK"
+
+
+# M1-T02 SOURCE CONFIGURATION TESTS
+
+# M1-T02 SOURCE CONFIGURATION TESTS
+
+import pytest
+
+
+def _make_t02_source_config(source):
+    return {
+        "experiment": {
+            "experiment_id": "T02_TEST",
+            "name": "T02 Source Configuration Test",
+            "random_seed": 42,
+        },
+        "source": source,
+        "modulation": {
+            "scheme": "QPSK",
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"source_type": "random_bit", "num_bits": 120},
+        {"source_type": "random_byte", "num_bytes": 100},
+        {
+            "source_type": "random_symbol",
+            "num_symbols": 100,
+            "alphabet_size": 4,
+        },
+        {"source_type": "text", "text": "HELLO RF"},
+    ],
+)
+def test_all_supported_source_configurations(source):
+    from rf_dataset_generator.configuration.config_loader import ConfigLoader
+
+    config = ConfigLoader.load_and_validate_from_dict(
+        _make_t02_source_config(source)
+    )
+
+    assert config.source.source_type == source["source_type"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"source_type": "random_byte", "num_bytes": 0},
+        {
+            "source_type": "random_symbol",
+            "num_symbols": 10,
+            "alphabet_size": 1,
+        },
+        {
+            "source_type": "random_symbol",
+            "num_symbols": 10,
+            "alphabet_size": 2.5,
+        },
+        {"source_type": "text", "text": ""},
+        {
+            "source_type": "random_bit",
+            "num_bits": 100,
+            "num_bytes": 10,
+        },
+    ],
+)
+def test_invalid_source_configurations_are_rejected(source):
+    from rf_dataset_generator.configuration.config_loader import ConfigLoader
+
+    with pytest.raises(ValueError):
+        ConfigLoader.load_and_validate_from_dict(
+            _make_t02_source_config(source)
+        )

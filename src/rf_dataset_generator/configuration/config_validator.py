@@ -22,7 +22,12 @@ class ConfigValidator:
         "16QAM": 4,
     }
 
-    SUPPORTED_SOURCES = {"random_bit"}
+    SUPPORTED_SOURCES = {
+        "random_bit",
+        "random_byte",
+        "random_symbol",
+        "text",
+    }
 
     SUPPORTED_ENCODINGS = {"binary"}
     SUPPORTED_BIT_ORDERS = {"msb_first", "lsb_first"}
@@ -93,36 +98,87 @@ class ConfigValidator:
                 )
 
         # --------------------------------------------------
+        # --------------------------------------------------
         # 2. Source validation
         # --------------------------------------------------
 
         source = config.source
+        source_type = None
 
         if not isinstance(source.source_type, str):
             errors.append("source.source_type must be a string.")
-        elif source.source_type.lower() not in cls.SUPPORTED_SOURCES:
-            errors.append(
-                f"Unsupported source type '{source.source_type}'. "
-                f"Currently supported: {sorted(cls.SUPPORTED_SOURCES)}."
-            )
+        else:
+            source_type = source.source_type.lower()
 
-        if isinstance(source.source_type, str) and source.source_type.lower() == "random_bit":
-            if not cls._is_positive_integer(source.num_bits):
+            if source_type not in cls.SUPPORTED_SOURCES:
                 errors.append(
-                    "source.num_bits must be a positive integer for random_bit."
+                    f"Unsupported source type '{source.source_type}'. "
+                    f"Currently supported: {sorted(cls.SUPPORTED_SOURCES)}."
                 )
 
-            if source.num_symbols is not None:
-                errors.append(
-                    "source.num_symbols is not applicable to random_bit."
-                )
+        allowed_fields = {
+            "random_bit": {"num_bits"},
+            "random_byte": {"num_bytes"},
+            "random_symbol": {"num_symbols", "alphabet_size"},
+            "text": {"text"},
+        }
 
-            if source.text is not None:
-                errors.append(
-                    "source.text is not applicable to random_bit."
-                )
+        if source_type in allowed_fields:
 
-        # --------------------------------------------------
+            applicable_fields = allowed_fields[source_type]
+
+            source_values = {
+                "num_bits": source.num_bits,
+                "num_bytes": source.num_bytes,
+                "num_symbols": source.num_symbols,
+                "alphabet_size": source.alphabet_size,
+                "text": source.text,
+            }
+
+            for field_name, value in source_values.items():
+                if field_name not in applicable_fields and value is not None:
+                    errors.append(
+                        f"source.{field_name} is not applicable to "
+                        f"{source_type}."
+                    )
+
+            if source_type == "random_bit":
+                if not cls._is_positive_integer(source.num_bits):
+                    errors.append(
+                        "source.num_bits must be a positive integer "
+                        "for random_bit."
+                    )
+
+            elif source_type == "random_byte":
+                if not cls._is_positive_integer(source.num_bytes):
+                    errors.append(
+                        "source.num_bytes must be a positive integer "
+                        "for random_byte."
+                    )
+
+            elif source_type == "random_symbol":
+                if not cls._is_positive_integer(source.num_symbols):
+                    errors.append(
+                        "source.num_symbols must be a positive integer "
+                        "for random_symbol."
+                    )
+
+                if not cls._is_positive_integer(source.alphabet_size):
+                    errors.append(
+                        "source.alphabet_size must be an integer "
+                        "of at least 2 for random_symbol."
+                    )
+                elif source.alphabet_size < 2:
+                    errors.append(
+                        "source.alphabet_size must be at least 2."
+                    )
+
+            elif source_type == "text":
+                if not isinstance(source.text, str) or not source.text.strip():
+                    errors.append(
+                        "source.text must be a non-empty string for text."
+                    )
+
         # 3. Information processing validation
         # --------------------------------------------------
 
@@ -164,9 +220,15 @@ class ConfigValidator:
                     f"Supported: {list(cls.MODULATION_BITS)}."
                 )
 
-        # Check bit grouping compatibility
+        # Check bit grouping compatibility.
+        # Random-byte and UTF-8 sources produce complete bytes.
+        # Eight is divisible by all currently supported modulation
+        # bits-per-symbol values (1, 2, 3 and 4).
+        # Random-symbol conversion is handled later by T03.
+
         if (
-            bits_per_symbol is not None
+            source_type == "random_bit"
+            and bits_per_symbol is not None
             and isinstance(source.num_bits, Integral)
             and not isinstance(source.num_bits, bool)
             and source.num_bits > 0
@@ -180,6 +242,9 @@ class ConfigValidator:
                 )
 
         # --------------------------------------------------
+        # 5. Signal validation
+        # --------------------------------------------------
+
         # 5. Signal validation
         # --------------------------------------------------
 

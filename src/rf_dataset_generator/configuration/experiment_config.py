@@ -28,7 +28,9 @@ class SourceConfig:
 
     source_type: str
     num_bits: Optional[int] = None
+    num_bytes: Optional[int] = None
     num_symbols: Optional[int] = None
+    alphabet_size: Optional[int] = None
     text: Optional[str] = None
 
 
