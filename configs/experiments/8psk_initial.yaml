@@ -1,0 +1,24 @@
+experiment:
+  experiment_id: EXP_8PSK_001
+  name: 8PSK Signal Generation
+  description: Initial M1 modulation experiment
+  random_seed: 42
+source:
+  source_type: random_bit
+  num_bits: 120
+processing:
+  encoding: binary
+  bit_order: msb_first
+  padding_policy: error
+modulation:
+  scheme: 8PSK
+signal:
+  samples_per_symbol: 4
+  symbol_rate: null
+pulse_shaping:
+  enabled: true
+  filter_type: RRC
+  roll_off: 0.35
+  span_symbols: 10
+output:
+  dtype: complex64
