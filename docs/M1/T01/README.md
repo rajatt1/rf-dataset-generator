@@ -257,14 +257,14 @@ Currently supported modulation schemes:
 
 The number of bits per symbol is determined by:
 
-\[
+$
 k = \log_2(M)
-\]
+$
 
 Where:
 
-- \(M\) is the modulation order.
-- \(k\) is the number of bits represented by one modulation symbol.
+- $M$ is the modulation order.
+- $k$ is the number of bits represented by one modulation symbol.
 
 ### 6.5 Signal configuration
 
@@ -310,11 +310,11 @@ pulse_shaping:
 
 The roll-off factor is constrained to:
 
-\[
+$
 0 \leq \alpha \leq 1
-\]
+$
 
-Where \(\alpha\) represents the RRC roll-off factor.
+Where $\alpha$ represents the RRC roll-off factor.
 
 ### 6.7 Output configuration
 
@@ -340,13 +340,13 @@ T01 does not implement signal-processing equations. However, it validates certai
 
 For an M-ary digital modulation scheme:
 
-\[
+$
 k = \log_2(M)
-\]
+$
 
 Examples:
 
-| Modulation | \(M\) | \(k\) |
+| Modulation | $M$ | $k$ |
 |---|---:|---:|
 | BPSK | 2 | 1 |
 | QPSK | 4 | 2 |
@@ -357,35 +357,35 @@ Examples:
 
 When the padding policy is `error`, the random-bit input must satisfy:
 
-\[
+$
 N_b \bmod k = 0
-\]
+$
 
 Where:
 
-- \(N_b\) is the input bit count.
-- \(k\) is the number of bits per modulation symbol.
+- $N_b$ is the input bit count.
+- $k$ is the number of bits per modulation symbol.
 - `mod` represents the modulo operation.
 
 **Example: QPSK**
 
 For QPSK:
 
-\[
+$
 k = \log_2(4) = 2
-\]
+$
 
 If the input bit count is:
 
-\[
+$
 N_b = 120
-\]
+$
 
 Then:
 
-\[
+$
 120 \bmod 2 = 0
-\]
+$
 
 Therefore, the input bit count is valid under the `error` padding policy.
 
@@ -393,21 +393,21 @@ Therefore, the input bit count is valid under the `error` padding policy.
 
 For 8PSK:
 
-\[
+$
 k = \log_2(8) = 3
-\]
+$
 
 If the input bit count is:
 
-\[
+$
 N_b = 127
-\]
+$
 
 Then:
 
-\[
+$
 127 \bmod 3 = 1
-\]
+$
 
 Therefore, the input bit count is not valid under the `error` padding policy.
 
@@ -421,52 +421,52 @@ The current implementation checks the compatibility of `span_symbols` and `sampl
 
 The number of filter taps is:
 
-\[
-N_{\text{taps}} = S L + 1
-\]
+$
+N_{\text{taps}} = S \times L + 1
+$
 
 Where:
 
-- \(S\) is the filter span in symbols.
-- \(L\) is the samples per symbol.
+- $S$ is the filter span in symbols.
+- $L$ is the samples per symbol.
 
 The group delay for a symmetric linear-phase FIR filter is:
 
-\[
+$
 D = \frac{N_{\text{taps}}-1}{2}
-\]
+$
 
 Substituting the tap-count expression:
 
-\[
+$
 D = \frac{SL}{2}
-\]
+$
 
 The current implementation requires:
 
-\[
+$
 (S \times L) \bmod 2 = 0
-\]
+$
 
 This ensures an integer-valued group delay for the selected filter configuration.
 
 **Example:**
 
-\[
+$
 S = 10,\qquad L = 4
-\]
+$
 
 Therefore:
 
-\[
+$
 N_{\text{taps}} = (10 \times 4)+1 = 41
-\]
+$
 
 And:
 
-\[
+$
 D = \frac{41-1}{2} = 20
-\]
+$
 
 The filter has 41 taps and a group delay of 20 samples.
 
