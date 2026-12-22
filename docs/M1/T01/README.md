@@ -346,7 +346,7 @@ $
 
 Examples:
 
-| Modulation | $M$ | $k$ |
+| Modulation | $M$|$k$ |
 |---|---:|---:|
 | BPSK | 2 | 1 |
 | QPSK | 4 | 2 |
